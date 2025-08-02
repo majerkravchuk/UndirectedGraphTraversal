@@ -25,10 +25,6 @@ internal class App {
     private static readonly Color VertexSelectedColor = Color.Red;
     private static readonly Color VertexSelectedShadowColor = Raylib.Fade(VertexSelectedColor, 0.1f);
 
-    private readonly List<Vector2?> _vertices = [];
-    private readonly List<List<int>> _adjacents = [];
-    private readonly List<Edge> _edges = [];
-
     private enum Control {
         None,
         VertexDensity,
@@ -37,18 +33,11 @@ internal class App {
     }
 
     private Control _activeControl = Control.None;
+    private Vector2? _mouse;
 
-    private Vector2? _mouse = null;
-
-    private class GenerationParams {
-        public int VertexDensity { get; set; }
-        public int EdgeDensity { get; set; }
-        public int MaxEdgesPerVertex { get; set; }
-    }
-
-    private readonly struct Edge(int from, int to) {
-        public readonly int From = from;
-        public readonly int To = to;
+    private struct EdgeCoordinates(Vector2 from, Vector2 to) {
+        public readonly Vector2 From = from;
+        public readonly Vector2 To = to;
     }
 
     public void Run() {
@@ -60,19 +49,35 @@ internal class App {
         int? startVertex = null;
         int? endVertex = null;
 
-        var generationParams = new GenerationParams {
-            VertexDensity = 7,
-            EdgeDensity = 4,
+        var generationParams = new GraphGridGenerateParameters {
+            Rows = VertexRows,
+            Cols = VertexCols,
+            VertexGap = VertexGap,
+            VertexDensity = 6,
+            EdgeDensity = 6,
             MaxEdgesPerVertex = 2,
+            Origin = new Vector2(WindowInnerPadding, WindowInnerPadding),
         };
+
+        Graph graph;
+        DepthFirstPaths paths;
+        List<int>? path = null;
+        List<EdgeCoordinates>? pathEdges = null;
+
+        GenerateGraph();
 
         while (!Raylib.WindowShouldClose()) {
             var newMouse = Raylib.GetMousePosition();
 
             if (newMouse != _mouse) {
-                hoveredVertex = _vertices.FindIndex(v => v.HasValue && Vector2.Distance(v.Value, newMouse) <= VertexAreaSize);
-                if (hoveredVertex.Value == -1)
+                for (var i = 0; i < graph.Vertices; i++) {
+                    if (Vector2.Distance(graph[i], newMouse) <= VertexAreaSize) {
+                        hoveredVertex = i;
+                        break;
+                    }
+
                     hoveredVertex = null;
+                }
             }
 
             _mouse = newMouse;
@@ -120,23 +125,23 @@ internal class App {
             }
 
             if (Raylib.IsKeyReleased(KeyboardKey.Q)) {
-                startVertex = endVertex = null;
+                ClearSelectedVertices();
             }
 
             if (Raylib.IsKeyReleased(KeyboardKey.G)) {
-                startVertex = endVertex = null;
-                GenerateGridGraph(generationParams);
-            }
-
-            if (Raylib.IsKeyReleased(KeyboardKey.G)) {
-                GenerateGridGraph(generationParams);
+                ClearSelectedVertices();
+                GenerateGraph();
             }
 
             if (Raylib.IsMouseButtonReleased(MouseButton.Left) && hoveredVertex != null) {
-                if (startVertex == null)
+                if (startVertex == null) {
                     startVertex = hoveredVertex.Value;
-                else
+                    paths.StartFrom(startVertex.Value);
+                }
+                else {
                     endVertex = hoveredVertex.Value;
+                    SetPathTo(endVertex.Value);
+                }
             }
 
             // Draw
@@ -144,29 +149,35 @@ internal class App {
             Raylib.BeginDrawing();
             Raylib.ClearBackground(Color.RayWhite);
 
-            foreach (var edge in _edges) {
-                var from = _vertices[edge.From];
-                var to = _vertices[edge.To];
-                if (from.HasValue && to.HasValue)
-                    Raylib.DrawLineV(from.Value, to.Value, VertexDefaultColor);
+            foreach (var edge in graph.Edges) {
+                Raylib.DrawLineV(graph[edge.From], graph[edge.To], VertexDefaultColor);
             }
 
-            for (var i = 0; i < _vertices.Count; i++) {
-                var v = _vertices[i];
-                if (v.HasValue) {
-                    if (i == hoveredVertex) {
-                        Raylib.DrawCircleV(v.Value, VertexAreaSize, VertexHoveredShadowColor);
-                        Raylib.DrawCircleV(v.Value, VertexSize, VertexHoveredColor);
-                    }
-                    else if (i == startVertex || i == endVertex) {
-                        Raylib.DrawCircleV(v.Value, VertexAreaSize, VertexSelectedShadowColor);
-                        Raylib.DrawCircleV(v.Value, VertexSize, VertexSelectedColor);
-                    }
-                    else {
-                        Raylib.DrawCircleV(v.Value, VertexSize, VertexDefaultColor);
-                    }
-                }
+            for (var i = 0; i < graph.Vertices; i++)
+                Raylib.DrawCircleV(graph[i], VertexSize, VertexDefaultColor);
+
+            if (hoveredVertex != null && hoveredVertex != startVertex && hoveredVertex != endVertex) {
+                Raylib.DrawCircleV(graph[hoveredVertex.Value], VertexAreaSize, VertexHoveredShadowColor);
+                Raylib.DrawCircleV(graph[hoveredVertex.Value], VertexSize, VertexHoveredColor);
             }
+
+            if (startVertex != null) {
+                Raylib.DrawCircleV(graph[startVertex.Value], VertexAreaSize, VertexSelectedShadowColor);
+                Raylib.DrawCircleV(graph[startVertex.Value], VertexSize, VertexSelectedColor);
+            }
+
+            if (endVertex != null) {
+                Raylib.DrawCircleV(graph[endVertex.Value], VertexAreaSize, VertexSelectedShadowColor);
+                Raylib.DrawCircleV(graph[endVertex.Value], VertexSize, VertexSelectedColor);
+            }
+
+            if (pathEdges != null)
+                foreach (var e in pathEdges)
+                    Raylib.DrawLineEx(e.From, e.To, 2f, VertexSelectedColor);
+
+            if (path != null)
+                foreach (var v in path)
+                    Raylib.DrawCircleV(graph[v], VertexSize, Color.Red);
 
             Raylib.DrawText($"VertexDensity: {generationParams.VertexDensity}", ControlsPanelPositionX, 20, ControlsTextSize, _activeControl == Control.VertexDensity ? Color.Red : Color.Black);
             Raylib.DrawText($"EdgeDensity: {generationParams.EdgeDensity}", ControlsPanelPositionX, 40, ControlsTextSize, _activeControl == Control.EdgeDensity ? Color.Red : Color.Black);
@@ -176,75 +187,39 @@ internal class App {
             Raylib.DrawText($"StartVertex: {startVertex}", ControlsPanelPositionX, 120, ControlsTextSize, Color.Black);
             Raylib.DrawText($"EndVertex: {endVertex}", ControlsPanelPositionX, 140, ControlsTextSize, Color.Black);
 
+            Raylib.DrawText($"Path: {path?.Count}", ControlsPanelPositionX, 180, ControlsTextSize, Color.Black);
+
             Raylib.EndDrawing();
         }
-    }
 
-    private void GenerateGridGraph(GenerationParams generationParams) {
-        _vertices.Clear();
-        _edges.Clear();
-        _adjacents.Clear();
+        return;
 
-        var rand = new Random();
-        var indexGrid = new int?[VertexRows, VertexCols];
-        var id = 0;
-
-        var vertexDensity =  generationParams.VertexDensity / 10f;
-        var edgeDensity =  generationParams.EdgeDensity / 10f;
-
-        for (var r = 0; r < VertexRows; r++) {
-            for (var c = 0; c < VertexCols; c++) {
-                if (rand.NextDouble() < vertexDensity) {
-                    var pos = new Vector2(WindowInnerPadding + c * VertexGap, WindowInnerPadding + r * VertexGap);
-                    _vertices.Add(pos);
-                    _adjacents.Add([]);
-                    indexGrid[r, c] = id++;
-                }
-            }
+        void GenerateGraph() {
+            graph = GraphGridGenerator.GenerateGraphGrid(generationParams);
+            paths = new DepthFirstPaths(graph);
         }
 
-        for (var r = 0; r < VertexRows; r++) {
-            for (var c = 0; c < VertexCols; c++) {
-                var current = indexGrid[r, c];
-                if (current == null)
-                    continue;
+        void ClearSelectedVertices() {
+            path = null;
+            pathEdges = null;
+            startVertex = null;
+            endVertex = null;
+        }
 
-                var potentialEdges = new List<Edge>();
+        void SetPathTo(int target) {
+            if (paths.HasPathTo(target)) {
+                path = [];
+                pathEdges = [];
 
-                if (c + 1 < VertexCols) {
-                    var neighbour = indexGrid[r, c + 1];
-                    if (neighbour != null)
-                        potentialEdges.Add(new Edge(current.Value, neighbour.Value));
-                }
-
-                if (r + 1 < VertexRows) {
-                    var neighbour = indexGrid[r + 1, c];
-                    if (neighbour != null)
-                        potentialEdges.Add(new Edge(current.Value, neighbour.Value));
-                }
-
-                if (r + 1 < VertexRows && c + 1 < VertexCols) {
-                    var neighbour = indexGrid[r + 1, c + 1];
-                    if (neighbour != null)
-                        potentialEdges.Add(new Edge(current.Value, neighbour.Value));
-                }
-
-                if (r + 1 < VertexRows && c - 1 >= 0) {
-                    var neighbour = indexGrid[r + 1, c - 1];
-                    if (neighbour != null)
-                        potentialEdges.Add(new Edge(current.Value, neighbour.Value));
-                }
-
-                var vertexEdgesCount = 0;
-                foreach (var edge in potentialEdges.OrderBy(x => Guid.NewGuid())) {
-                    if (rand.NextDouble() < edgeDensity && vertexEdgesCount < generationParams.MaxEdgesPerVertex) {
-                        _edges.Add(edge);
-                        _adjacents[edge.From].Add(edge.To);
-                        _adjacents[edge.To].Add(edge.From);
-                        vertexEdgesCount++;
-                    }
-                }
+                path.AddRange(paths.PathTo(target)!);
+                for (var i = 1; i < path.Count; i++)
+                    pathEdges.Add(new EdgeCoordinates(graph[path[i]], graph[path[i - 1]]));
             }
+            else {
+                path = null;
+                pathEdges = null;
+            }
+
         }
     }
 }
