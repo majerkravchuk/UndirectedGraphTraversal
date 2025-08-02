@@ -1,13 +1,13 @@
 namespace GraphTraversal;
 
-internal class DepthFirstPaths(Graph graph) {
-    private readonly bool[] _visited = new bool[graph.Vertices];
-    private readonly int[] _edgeTo = new int[graph.Vertices];
+internal class DepthFirstPaths(Graph graph) : IPaths {
+    private readonly bool[] _visited = new bool[graph.Size];
+    private readonly int[] _edgeTo = new int[graph.Size];
 
     private int _source;
 
     public void StartFrom(int source) {
-        for (var i = 0; i < graph.Vertices; i++) {
+        for (var i = 0; i < graph.Size; i++) {
             _visited[i] = false;
             _edgeTo[i] = 0;
         }
@@ -33,13 +33,19 @@ internal class DepthFirstPaths(Graph graph) {
     }
 
     private void DepthFirstSearch(int v) {
+        var stack = new Stack<int>();
         _visited[v] = true;
-        foreach (var a in graph.Adjacents(v)) {
-            if (_visited[a])
-                continue;
+        stack.Push(v);
 
-            _edgeTo[a] = v;
-            DepthFirstSearch(a);
+        while (stack.Count > 0) {
+            var x = stack.Pop();
+            foreach (var a in graph.Adjacents(x)) {
+                if (!_visited[a]) {
+                    _edgeTo[a] = x;
+                    _visited[a] = true;
+                    stack.Push(a);
+                }
+            }
         }
     }
 }

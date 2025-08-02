@@ -31,8 +31,14 @@ internal class App {
         EdgeDensity,
         MaxEdgesPerVertex,
     }
-
     private Control _activeControl = Control.None;
+
+    private enum SearchAlgorithm {
+        BreadthFirst,
+        DepthFirst,
+    }
+    private SearchAlgorithm _searchAlgorithm = SearchAlgorithm.DepthFirst;
+
     private Vector2? _mouse;
 
     private struct EdgeCoordinates(Vector2 from, Vector2 to) {
@@ -60,7 +66,7 @@ internal class App {
         };
 
         Graph graph;
-        DepthFirstPaths paths;
+        IPaths paths;
         List<int>? path = null;
         List<EdgeCoordinates>? pathEdges = null;
 
@@ -70,7 +76,7 @@ internal class App {
             var newMouse = Raylib.GetMousePosition();
 
             if (newMouse != _mouse) {
-                for (var i = 0; i < graph.Vertices; i++) {
+                for (var i = 0; i < graph.Size; i++) {
                     if (Vector2.Distance(graph[i], newMouse) <= VertexAreaSize) {
                         hoveredVertex = i;
                         break;
@@ -124,6 +130,14 @@ internal class App {
                 _activeControl = Control.None;
             }
 
+            if (Raylib.IsKeyReleased(KeyboardKey.D)) {
+                _searchAlgorithm = SearchAlgorithm.DepthFirst;
+                GeneratePaths();
+            } else if (Raylib.IsKeyReleased(KeyboardKey.B)) {
+                _searchAlgorithm = SearchAlgorithm.BreadthFirst;
+                GeneratePaths();
+            }
+
             if (Raylib.IsKeyReleased(KeyboardKey.Q)) {
                 ClearSelectedVertices();
             }
@@ -153,7 +167,7 @@ internal class App {
                 Raylib.DrawLineV(graph[edge.From], graph[edge.To], VertexDefaultColor);
             }
 
-            for (var i = 0; i < graph.Vertices; i++)
+            for (var i = 0; i < graph.Size; i++)
                 Raylib.DrawCircleV(graph[i], VertexSize, VertexDefaultColor);
 
             if (hoveredVertex != null && hoveredVertex != startVertex && hoveredVertex != endVertex) {
@@ -187,7 +201,8 @@ internal class App {
             Raylib.DrawText($"StartVertex: {startVertex}", ControlsPanelPositionX, 120, ControlsTextSize, Color.Black);
             Raylib.DrawText($"EndVertex: {endVertex}", ControlsPanelPositionX, 140, ControlsTextSize, Color.Black);
 
-            Raylib.DrawText($"Path: {path?.Count}", ControlsPanelPositionX, 180, ControlsTextSize, Color.Black);
+            Raylib.DrawText($"Algorithm: {_searchAlgorithm}", ControlsPanelPositionX, 180, ControlsTextSize, Color.Black);
+            Raylib.DrawText($"Path: {path?.Count}", ControlsPanelPositionX, 200, ControlsTextSize, Color.Black);
 
             Raylib.EndDrawing();
         }
@@ -196,7 +211,21 @@ internal class App {
 
         void GenerateGraph() {
             graph = GraphGridGenerator.GenerateGraphGrid(generationParams);
-            paths = new DepthFirstPaths(graph);
+            GeneratePaths();
+        }
+
+        void GeneratePaths() {
+            paths = _searchAlgorithm switch {
+                SearchAlgorithm.BreadthFirst => new BreadthFirstPaths(graph),
+                SearchAlgorithm.DepthFirst => new DepthFirstPaths(graph),
+                _ => throw new NotImplementedException()
+            };
+
+            if (startVertex.HasValue)
+                paths.StartFrom(startVertex.Value);
+
+            if (endVertex.HasValue)
+                SetPathTo(endVertex.Value);
         }
 
         void ClearSelectedVertices() {

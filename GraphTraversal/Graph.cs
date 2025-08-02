@@ -4,15 +4,15 @@ namespace GraphTraversal;
 
 public class Graph {
     public struct Edge(int from, int to) {
-        public int From = from;
-        public int To = to;
+        public readonly int From = from;
+        public readonly int To = to;
     }
 
     private readonly List<Vector2> _vertices = [];
     private readonly List<Edge> _edges = [];
     private readonly List<LinkedList<int>> _adjacents = [];
 
-    public int Vertices => _vertices.Count;
+    public int Size => _vertices.Count;
     public IEnumerable<Edge> Edges => _edges;
 
     public Vector2 this[int index] => _vertices[index];
